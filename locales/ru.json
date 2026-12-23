@@ -1,5 +1,11 @@
 {
-  "infoPlist": {
-    "NSCameraUsageDescription": "Мы используем камеру для сканирования QR-кодов, чтобы добавлять друзей."
+  "ios": {
+    "NSCameraUsageDescription": "Камера нужна для сканирования QR-кодов, съёмки фотографий и видеозвонков.",
+    "NSMicrophoneUsageDescription": "Микрофон нужен для аудио- и видеозвонков и записи голосовых сообщений.",
+    "NSPhotoLibraryUsageDescription": "Выбирайте фотографии для отправки в чат или для профиля.",
+    "NSPhotoLibraryAddUsageDescription": "Сохраняйте изображения из чатов в медиатеку."
+  },
+  "android": {
+    "app_name": "RamyaChat"
   }
 }

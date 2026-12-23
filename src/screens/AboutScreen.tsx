@@ -1,5 +1,7 @@
+import { openPolicyLink, policyLinks } from '../utils/policyLinks';
+import { useLanguage } from '../contexts/LanguageContext';
 import React from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Linking } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../contexts/ThemeContext';
@@ -8,6 +10,8 @@ import packageJson from '../../package.json';
 import AdBanner from '../components/AdBanner'; 
 
 export default function AboutScreen({ navigation }: any) {
+  const { language } = useLanguage();
+  const links = policyLinks(language);
   const { theme } = useTheme();
   const { colors } = theme;
 
@@ -19,8 +23,8 @@ export default function AboutScreen({ navigation }: any) {
   );
 
   const renderLinkItem = (icon: any, title: any, onPress: () => void) => (
-    <TouchableOpacity style={[styles.linkItem, { borderBottomColor: colors.border }]} onPress={onPress}>
-      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+    <TouchableOpacity accessibilityRole="link" style={[styles.linkItem, { borderBottomColor: colors.border }]} onPress={onPress}>
+      <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center' }}>
         <Ionicons name={icon} size={22} color={colors.primary} style={{ marginRight: 15 }} />
         <Text style={[styles.linkTitle, { color: colors.text }]}>{t(title)}</Text>
       </View>
@@ -45,9 +49,10 @@ export default function AboutScreen({ navigation }: any) {
         </View>
 
         <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border, paddingVertical: 5 }]}>
-          {renderLinkItem("logo-github", "officialProjectPage", () => Linking.openURL('https://ramyaparryk.github.io/RamyaChat/'))}
-          {renderLinkItem("document-text-outline", "termsOfService", () => Linking.openURL('https://ramyachat-260313.web.app/terms.html'))}
-          {renderLinkItem("shield-checkmark-outline", "privacyPolicy", () => Linking.openURL('https://ramyachat-260313.web.app/privacy.html'))}
+          {renderLinkItem("logo-github", "officialProjectPage", () => openPolicyLink(links.project))}
+          {renderLinkItem("document-text-outline", "termsOfService", () => openPolicyLink(links.terms))}
+          {renderLinkItem("shield-checkmark-outline", "privacyPolicy", () => openPolicyLink(links.privacy))}
+          {renderLinkItem("help-circle-outline", "deleteAccountHelp", () => openPolicyLink(links.deletion))}
         </View>
 
         {/* 1. 一般FAQセクション */}
@@ -63,6 +68,7 @@ export default function AboutScreen({ navigation }: any) {
         <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border, padding: 0 }]}>
           {renderFaqItem('faqCall1Q', 'faqCall1A')}
           {renderFaqItem('faqCall2Q', 'faqCall2A')}
+          {renderFaqItem('faqCall3Q', 'faqCall3A')}
         </View>
 
         {/* 3. 容量・規約FAQセクション */}
@@ -91,7 +97,7 @@ const styles = StyleSheet.create({
   sectionTitle: { fontSize: 12, fontWeight: 'bold', marginBottom: 5, textTransform: 'uppercase' },
   developerName: { fontSize: 18, fontWeight: '500' },
   linkItem: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 15, marginHorizontal: 15, borderBottomWidth: StyleSheet.hairlineWidth },
-  linkTitle: { fontSize: 16 },
+  linkTitle: { fontSize: 16, flexShrink: 1 },
   sectionHeading: { fontSize: 14, fontWeight: 'bold', marginLeft: 10, marginBottom: 10, textTransform: 'uppercase' },
   faqItem: { padding: 15, borderBottomWidth: StyleSheet.hairlineWidth },
   faqQuestion: { fontSize: 15, fontWeight: 'bold', marginBottom: 8 },

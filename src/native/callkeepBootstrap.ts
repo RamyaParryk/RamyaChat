@@ -1,0 +1,6 @@
+/*
+ * RamyaChat ダミー
+ *
+ */
+
+export {};

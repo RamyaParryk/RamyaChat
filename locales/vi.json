@@ -1,5 +1,11 @@
 {
-  "infoPlist": {
-    "NSCameraUsageDescription": "Chúng tôi sử dụng máy ảnh để quét mã QR nhằm thêm bạn bè."
+  "ios": {
+    "NSCameraUsageDescription": "Dùng camera để quét mã QR, chụp ảnh và gọi video.",
+    "NSMicrophoneUsageDescription": "Dùng micrô để gọi thoại, gọi video và ghi âm tin nhắn thoại.",
+    "NSPhotoLibraryUsageDescription": "Chọn ảnh để gửi trong cuộc trò chuyện hoặc làm ảnh đại diện.",
+    "NSPhotoLibraryAddUsageDescription": "Lưu ảnh từ cuộc trò chuyện vào thư viện ảnh."
+  },
+  "android": {
+    "app_name": "RamyaChat"
   }
 }

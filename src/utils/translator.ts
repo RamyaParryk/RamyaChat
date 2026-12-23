@@ -26,3 +26,4 @@ export const t = (key: TranslationKeys): string => {
   // 🌟 デバイスの言語ではなく、currentLanguage を基準に翻訳を返す
   return translations[currentLanguage][key] || translations['en'][key];
 };
+export const getAppLanguage = () => currentLanguage;

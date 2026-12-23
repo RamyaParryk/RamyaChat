@@ -1,5 +1,11 @@
 {
-  "infoPlist": {
-    "NSCameraUsageDescription": "يستخدم التطبيق الكاميرا لمسح رموز QR وإضافة الأصدقاء."
+  "ios": {
+    "NSCameraUsageDescription": "نستخدم الكاميرا لمسح رموز QR والتقاط الصور وإجراء مكالمات الفيديو.",
+    "NSMicrophoneUsageDescription": "نستخدم الميكروفون لإجراء المكالمات الصوتية ومكالمات الفيديو وتسجيل الرسائل الصوتية.",
+    "NSPhotoLibraryUsageDescription": "اختر صورًا لمشاركتها في الدردشة أو لاستخدامها كصورة للملف الشخصي.",
+    "NSPhotoLibraryAddUsageDescription": "احفظ صور الدردشة في مكتبة الصور."
+  },
+  "android": {
+    "app_name": "RamyaChat"
   }
 }

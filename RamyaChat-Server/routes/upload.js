@@ -26,7 +26,7 @@ if (!fs.existsSync(uploadDir)) fs.mkdirSync(uploadDir, { recursive: true });
 const storage = multer.diskStorage({
   destination: (req, file, cb) => cb(null, uploadDir),
   filename: (req, file, cb) => {
-    const userId = req.body.userId || 'unknown';
+    const userId = req.actor.uid;
     const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
     cb(null, userId + '-' + uniqueSuffix + path.extname(file.originalname));
   }
@@ -46,8 +46,8 @@ router.post('/upload-avatar', (req, res) => {
     
     if (!req.file) return res.status(400).json({ error: 'No file uploaded' });
 
-    const userId = req.body.userId;
-    const username = req.body.username; 
+    const userId = req.actor.uid;
+    const username = req.actor.name; 
     const newFilename = req.file.filename;
 
     fs.readdir(uploadDir, (err, files) => {
@@ -140,7 +140,7 @@ router.post('/upload-chat-file', (req, res) => {
     }
     if (!req.file) return res.status(400).json({ error: 'No file uploaded' });
     
-    const fileUrl = `${baseUrl}/chat_files/${req.file.filename}`;
+    const fileUrl = `${baseUrl}/chat_files/${encodeURIComponent(req.file.filename)}`;
     res.json({ url: fileUrl, fileName: Buffer.from(req.file.originalname, 'latin1').toString('utf8') });
   });
 });

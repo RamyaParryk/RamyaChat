@@ -50,27 +50,13 @@ router.post('/friend-request', async (req, res) => {
 // 3. ✅🚫 友達リクエストの承認・ブロック・削除
 router.post('/friend-respond', async (req, res) => {
   const { fromUsername, toUsername, action } = req.body;
+  if (!['accepted','rejected'].includes(action)) return res.sendStatus(400);
   try {
-    if (action === 'rejected') {
-      await pool.query(`
-        DELETE FROM friendships
-        WHERE (user_id = (SELECT user_id FROM users WHERE username = $1) AND friend_id = (SELECT user_id FROM users WHERE username = $2))
-           OR (user_id = (SELECT user_id FROM users WHERE username = $2) AND friend_id = (SELECT user_id FROM users WHERE username = $1))
-      `, [fromUsername, toUsername]);
-    } else {
-      await pool.query(`
-        UPDATE friendships
-        SET status = $3
-        WHERE user_id = (SELECT user_id FROM users WHERE username = $1)
-          AND friend_id = (SELECT user_id FROM users WHERE username = $2)
-      `, [fromUsername, toUsername, action]);
-
-      await pool.query(`
-        DELETE FROM friendships
-        WHERE user_id = (SELECT user_id FROM users WHERE username = $2)
-          AND friend_id = (SELECT user_id FROM users WHERE username = $1)
-      `, [fromUsername, toUsername]);
-    }
+    const operation = action === 'accepted' ? "UPDATE friendships SET status='accepted'" : 'DELETE FROM friendships';
+    await pool.query(`${operation} WHERE user_id=(SELECT user_id FROM users WHERE username=$1)
+      AND friend_id=$2 AND status='pending'
+      AND NOT EXISTS (SELECT FROM friendships f WHERE f.user_id=$2
+        AND f.friend_id=friendships.user_id AND f.status='blocked')`,[fromUsername,req.actor.id]);
     res.json({ success: true });
   } catch (err) {
     console.error('❌ Friend respond error', err);
@@ -81,6 +67,7 @@ router.post('/friend-respond', async (req, res) => {
 // 4. 友達リスト取得
 router.get('/friends/:username', async (req, res) => {
   const username = req.params.username;
+  if (username !== req.actor.name) return res.sendStatus(403);
   try {
     const friendsResult = await pool.query(`
       SELECT u.username, u.display_name, u.avatar_url, f.status,
@@ -144,12 +131,12 @@ router.post('/friend-manage', async (req, res) => {
   const { currentUsername, targetUsername, action } = req.body;
   try {
     if (action === 'deleted') {
-      await pool.query(`DELETE FROM friendships WHERE (user_id = (SELECT user_id FROM users WHERE username = $1) AND friend_id = (SELECT user_id FROM users WHERE username = $2)) OR (user_id = (SELECT user_id FROM users WHERE username = $2) AND friend_id = (SELECT user_id FROM users WHERE username = $1))`, [currentUsername, targetUsername]);
+      await pool.query(`DELETE FROM friendships WHERE status <> 'blocked' AND ((user_id = (SELECT user_id FROM users WHERE username = $1) AND friend_id = (SELECT user_id FROM users WHERE username = $2)) OR (user_id = (SELECT user_id FROM users WHERE username = $2) AND friend_id = (SELECT user_id FROM users WHERE username = $1)))`, [currentUsername, targetUsername]);
     } else if (action === 'blocked') {
-      await pool.query(`DELETE FROM friendships WHERE (user_id = (SELECT user_id FROM users WHERE username = $1) AND friend_id = (SELECT user_id FROM users WHERE username = $2)) OR (user_id = (SELECT user_id FROM users WHERE username = $2) AND friend_id = (SELECT user_id FROM users WHERE username = $1))`, [currentUsername, targetUsername]);
-      await pool.query(`INSERT INTO friendships (user_id, friend_id, status) VALUES ((SELECT user_id FROM users WHERE username = $1), (SELECT user_id FROM users WHERE username = $2), 'blocked')`, [currentUsername, targetUsername]);
+      await pool.query(`DELETE FROM friendships WHERE status <> 'blocked' AND ((user_id = (SELECT user_id FROM users WHERE username = $1) AND friend_id = (SELECT user_id FROM users WHERE username = $2)) OR (user_id = (SELECT user_id FROM users WHERE username = $2) AND friend_id = (SELECT user_id FROM users WHERE username = $1)))`, [currentUsername, targetUsername]);
+      await pool.query(`INSERT INTO friendships (user_id, friend_id, status) VALUES ((SELECT user_id FROM users WHERE username = $1), (SELECT user_id FROM users WHERE username = $2), 'blocked') ON CONFLICT (user_id,friend_id) DO UPDATE SET status='blocked'`, [currentUsername, targetUsername]);
     } else if (action === 'unblocked') {
-      await pool.query(`UPDATE friendships SET status = 'accepted' WHERE user_id = (SELECT user_id FROM users WHERE username = $1) AND friend_id = (SELECT user_id FROM users WHERE username = $2)`, [currentUsername, targetUsername]);
+      await pool.query(`UPDATE friendships SET status = 'accepted' WHERE status='blocked' AND user_id = (SELECT user_id FROM users WHERE username = $1) AND friend_id = (SELECT user_id FROM users WHERE username = $2)`, [currentUsername, targetUsername]);
     }
     res.json({ success: true });
   } catch (err) {
@@ -184,43 +171,8 @@ router.post('/update-push-token', async (req, res) => {
 // ================================
 // 9. 🛡️ 論理削除 & ID解放 API (完全版)
 // ================================
-router.post('/delete-account', async (req, res) => {
-  const { username } = req.body;
-  if (!username) return res.status(400).json({ error: 'Username is required' });
+router.post('/delete-account', (_req,res) => res.sendStatus(410));
 
-  try {
-    // 🌟 同じIDで再登録できるように、名前を書き換えて枠を空ける
-    const anonymizedUsername = `deleted_${username}_${Date.now()}`;
-
-    // 1. ユーザーを論理削除＆リネーム
-    await pool.query(
-      'UPDATE users SET username = $1, is_active = false, deleted_at = NOW() WHERE username = $2',
-      [anonymizedUsername, username]
-    );
-
-    // 2. そのユーザーが関わるルームも論理削除
-    await pool.query(
-      "UPDATE rooms SET deleted_at = NOW() WHERE room_id LIKE $1 OR room_id LIKE $2",
-      [`%_${username}`, `${username}_%`]
-    );
-
-    // 3. メッセージも論理削除 (証拠は残しつつアプリからは消す)
-    await pool.query(
-      'UPDATE messages SET deleted_at = NOW() WHERE sender_id = (SELECT user_id FROM users WHERE username = $1)',
-      [anonymizedUsername] 
-    );
-
-    console.log(`🔒 User ${username} deleted and anonymized to ${anonymizedUsername}.`);
-    res.json({ success: true });
-  } catch (err) {
-    console.error('❌ Soft Delete error:', err);
-    res.status(500).json({ error: 'Database update failed' });
-  }
-});
-
-// ================================
-// 10. 🌍 言語設定の保存 API
-// ================================
 router.post('/update-language', async (req, res) => {
   const { username, language } = req.body;
   if (!username || !language) return res.status(400).json({ error: 'Missing parameters' });

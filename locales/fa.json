@@ -1,5 +1,11 @@
 {
-  "infoPlist": {
-    "NSCameraUsageDescription": "این برنامه از دوربین برای اسکن کدهای QR و افزودن دوستان استفاده می‌کند."
+  "ios": {
+    "NSCameraUsageDescription": "از دوربین برای اسکن کدهای QR، گرفتن عکس و تماس تصویری استفاده می‌کنیم.",
+    "NSMicrophoneUsageDescription": "از میکروفون برای تماس صوتی و تصویری و ضبط پیام صوتی استفاده می‌کنیم.",
+    "NSPhotoLibraryUsageDescription": "برای ارسال در گفتگو یا استفاده به‌عنوان عکس نمایه، عکس انتخاب کنید.",
+    "NSPhotoLibraryAddUsageDescription": "تصاویر گفتگو را در کتابخانه عکس ذخیره کنید."
+  },
+  "android": {
+    "app_name": "RamyaChat"
   }
 }

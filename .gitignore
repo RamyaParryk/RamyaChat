@@ -44,6 +44,8 @@ yarn-error.*
 # API Keyなど
 .env
 google-services.json
+GoogleService-Info.plist
 
 # others
 app.json
+app.config.js

@@ -1,5 +1,11 @@
 {
-  "infoPlist": {
-    "NSCameraUsageDescription": "Kami menggunakan kamera untuk memindai kode QR guna menambahkan teman."
+  "ios": {
+    "NSCameraUsageDescription": "Kamera digunakan untuk memindai kode QR, mengambil foto, dan melakukan panggilan video.",
+    "NSMicrophoneUsageDescription": "Mikrofon digunakan untuk panggilan suara dan video serta merekam pesan suara.",
+    "NSPhotoLibraryUsageDescription": "Pilih foto untuk dikirim di obrolan atau dijadikan foto profil.",
+    "NSPhotoLibraryAddUsageDescription": "Simpan gambar dari obrolan ke galeri foto."
+  },
+  "android": {
+    "app_name": "RamyaChat"
   }
 }

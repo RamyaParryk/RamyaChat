@@ -1,158 +1,82 @@
-const express = require('express');
-const router = express.Router();
+const router = require('express').Router();
 const pool = require('../config/db');
 const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'https://chat.ratolab.uk';
 
-/* ================================
-   🌟 チャット履歴のクリア
-================================ */
-router.post('/clear-chat', async (req, res) => {
-  const { roomId, username } = req.body;
-  if (!roomId || !username) return res.status(400).json({ error: 'Missing parameters' });
-
-  try {
-    // 🌟 自分の名前_ から始まるかどうかで判定
-    if (roomId.startsWith(username + '_')) {
-      await pool.query('UPDATE rooms SET user1_cleared_at = NOW() WHERE room_id = $1', [roomId]);
-    } else {
-      await pool.query('UPDATE rooms SET user2_cleared_at = NOW() WHERE room_id = $1', [roomId]);
-    }
-    res.json({ success: true });
-  } catch (err) {
-    console.error('❌ Clear chat error', err);
-    res.status(500).json({ error: 'DB error' });
-  }
-});
-
-/* ================================
-   DM List API
-================================ */
-router.get('/dm-list/:username', async (req, res) => {
-  const username = req.params.username;
-
-  try {
-    const result = await pool.query(`
-      SELECT DISTINCT ON (m.room_id)
-        m.room_id,
-        (CASE
-          WHEN m.text IS NOT NULL AND m.text <> '' THEN m.text
-          WHEN m.image_url IS NOT NULL THEN '__IMAGE__'
-          WHEN m.file_url IS NOT NULL THEN '__FILE__'
-          ELSE ''
-        END) AS last_message,
-        m.timestamp AS last_time,
-        (CASE
-          WHEN left(m.room_id, length($1) + 1) = $1 || '_' 
-          THEN right(m.room_id, length(m.room_id) - length($1) - 1)
-          ELSE left(m.room_id, length(m.room_id) - length($1) - 1)
-        END) AS target_username,
-        u.display_name AS partner_name,
-        u.avatar_url AS partner_avatar,
-        (
-          SELECT COUNT(*)
-          FROM messages m2
-          JOIN users sender ON m2.sender_id = sender.user_id
-          WHERE m2.room_id = m.room_id
-            AND sender.username != $1
-            AND m2.is_read = FALSE
-            -- 🌟 未読バッジもクリア時間以降のものだけカウント
-            AND m2.timestamp >= COALESCE(
-              (SELECT CASE 
-                        WHEN left(r.room_id, length($1) + 1) = $1 || '_' THEN r.user1_cleared_at
-                        ELSE r.user2_cleared_at
-                      END 
-               FROM rooms r WHERE r.room_id = m.room_id),
-              '1970-01-01'::timestamp
-            )
-        ) AS unread
-      FROM messages m
-      LEFT JOIN users u ON u.username = (
-        CASE
-          WHEN left(m.room_id, length($1) + 1) = $1 || '_' 
-          THEN right(m.room_id, length(m.room_id) - length($1) - 1)
-          ELSE left(m.room_id, length(m.room_id) - length($1) - 1)
-        END
+router.post('/v2/room', async (req,res) => {
+  const {partner,roomId} = req.body || {};
+  if (typeof partner !== 'string' || !partner || partner === req.actor.name ||
+      (roomId != null && typeof roomId !== 'string')) return res.sendStatus(400);
+  const args = [req.actor.id,partner];
+  const find = async () => (await pool.query(
+    'SELECT room_id FROM ramya_members WHERE actor_id=$1 AND peer_name=$2',args)).rows[0]?.room_id;
+  let id = await find();
+  // A stale invitation must never create a replacement room.
+  if (roomId != null && id !== roomId) return res.sendStatus(403);
+  if (!id) {
+    await pool.query(`
+      WITH pair AS (
+        SELECT least(a.user_id,b.user_id) lo,greatest(a.user_id,b.user_id) hi
+        FROM users a JOIN users b ON a.user_id<>b.user_id
+        WHERE a.user_id=$1 AND b.username=$2 AND a.is_active AND b.is_active
+          AND a.deleted_at IS NULL AND b.deleted_at IS NULL
+          AND (SELECT bool_or(status='accepted') AND NOT bool_or(status='blocked')
+               FROM friendships WHERE (user_id,friend_id) IN
+               ((a.user_id,b.user_id),(b.user_id,a.user_id)))
       )
-      WHERE 
-        -- 🌟 幽霊チャット防止＆複数アンダーバー完全対応の完璧な条件式
-        (left(m.room_id, length($1) + 1) = $1 || '_' OR right(m.room_id, length($1) + 1) = '_' || $1)
-        AND m.deleted_at IS NULL
-        -- 🌟 最新メッセージがクリア時間より新しい部屋だけをリストに出す
-        AND m.timestamp >= COALESCE(
-          (SELECT CASE 
-                    WHEN left(r.room_id, length($1) + 1) = $1 || '_' THEN r.user1_cleared_at
-                    ELSE r.user2_cleared_at
-                  END 
-           FROM rooms r WHERE r.room_id = m.room_id),
-          '1970-01-01'::timestamp
-        )
-      ORDER BY m.room_id, m.timestamp DESC
-    `, [username]);
-      
-    const dmList = result.rows.map(row => {
-      const partnerUsername = row.target_username;
-      const displayName = row.partner_name || partnerUsername; 
-      const avatar = row.partner_avatar || `${baseUrl}/avatars/default.png`;
-
-      return {
-        room_id: row.room_id,
-        user: { username: partnerUsername, display_name: displayName, avatar: avatar },
-        last_message: row.last_message,
-        last_time: row.last_time,
-        unread: parseInt(row.unread, 10) || 0
-      };
-    });
-
-    dmList.sort((a, b) => new Date(b.last_time).getTime() - new Date(a.last_time).getTime());
-    res.json(dmList);
-  } catch (err) {
-    console.error(`❌ DM list fetch error for ${username}`, err);
-    res.status(500).json({ error: 'DB error' });
+      INSERT INTO rooms(room_id,room_name,user_id_1,user_id_2)
+      SELECT 'dm:'||lo||':'||hi,'Private Room',lo,hi FROM pair
+      WHERE NOT EXISTS (SELECT FROM rooms WHERE least(user_id_1,user_id_2)=lo
+                         AND greatest(user_id_1,user_id_2)=hi)
+      ON CONFLICT DO NOTHING`,args);
+    id = await find();
   }
+  if (!id) return res.sendStatus(403);
+  res.json({roomId:id});
 });
 
-/* ================================
-   Search Messages API
-================================ */
-router.get('/search-messages', async (req, res) => {
-  const { currentUsername, q } = req.query;
-  if (!currentUsername || !q) return res.json([]);
-
-  try {
-    const result = await pool.query(`
-      SELECT 
-        m.message_id, m.room_id, m.text, m.timestamp,
-        (CASE WHEN left(m.room_id, length($1) + 1) = $1 || '_' THEN right(m.room_id, length(m.room_id) - length($1) - 1) ELSE left(m.room_id, length(m.room_id) - length($1) - 1) END) AS target_username,
-        target_u.display_name AS partner_name, target_u.avatar_url AS partner_avatar, sender_u.display_name AS sender_name
-      FROM messages m
-      LEFT JOIN users target_u ON target_u.username = (CASE WHEN left(m.room_id, length($1) + 1) = $1 || '_' THEN right(m.room_id, length(m.room_id) - length($1) - 1) ELSE left(m.room_id, length(m.room_id) - length($1) - 1) END)
-      LEFT JOIN users sender_u ON m.sender_id = sender_u.user_id
-      WHERE 
-        -- 🌟 幽霊チャット防止＆複数アンダーバー完全対応
-        (left(m.room_id, length($1) + 1) = $1 || '_' OR right(m.room_id, length($1) + 1) = '_' || $1)
-        AND m.text ILIKE $2
-      ORDER BY m.timestamp DESC LIMIT 50
-    `, [currentUsername, `%${q}%`]);
-      
-    const searchResults = result.rows.map(row => {
-      const partnerUsername = row.target_username;
-      return {
-        message_id: row.message_id, room_id: row.room_id, text: row.text, timestamp: row.timestamp, sender_name: row.sender_name, 
-        user: { username: partnerUsername, display_name: row.partner_name || partnerUsername, avatar: row.partner_avatar || `${baseUrl}/avatars/default.png` }
-      };
-    });
-    res.json(searchResults);
-  } catch (err) {
-    console.error(`❌ Message search error for ${currentUsername}`, err);
-    res.status(500).json({ error: 'DB error' });
-  }
+router.post('/clear-chat', async (req,res) => {
+  const result = await pool.query(`UPDATE rooms SET
+    user1_cleared_at=CASE WHEN user_id_1=$2 THEN now() ELSE user1_cleared_at END,
+    user2_cleared_at=CASE WHEN user_id_2=$2 THEN now() ELSE user2_cleared_at END
+    WHERE room_id=$1 AND $2 IN (user_id_1,user_id_2) AND deleted_at IS NULL RETURNING room_id`,
+    [req.body.roomId,req.actor.id]);
+  if (!result.rows.length) return res.sendStatus(403);
+  res.json({success:true});
 });
 
-/* ================================
-   📞 通話履歴の取得 API
-================================ */
+function withPeer({peer_name,peer_display,peer_avatar,...item}) {
+  return {...item,user:{username:peer_name,display_name:peer_display || peer_name,
+    avatar:peer_avatar || baseUrl+'/avatars/default.png'}};
+}
+
+router.get('/dm-list/:username', async (req,res) => {
+  if (req.params.username !== req.actor.name) return res.sendStatus(403);
+  const {rows} = await pool.query(`
+    SELECT * FROM (
+      SELECT DISTINCT ON (room_id) room_id,peer_name,peer_display,peer_avatar,
+        CASE WHEN text<>'' THEN text WHEN image_url IS NOT NULL THEN '__IMAGE__'
+        WHEN file_url IS NOT NULL THEN '__FILE__' WHEN audio IS NOT NULL THEN '__AUDIO__'
+        ELSE '' END AS last_message, timestamp AS last_time,
+        (count(*) FILTER(WHERE sender_id=peer_id AND is_read=false) OVER(PARTITION BY room_id))::int AS unread
+      FROM ramya_visible WHERE actor_id=$1 ORDER BY room_id,timestamp DESC,message_id DESC
+    ) items ORDER BY last_time DESC,room_id`,[req.actor.id]);
+  res.json(rows.map(withPeer));
+});
+
+router.get('/search-messages', async (req,res) => {
+  const q = req.query.q;
+  if (typeof q !== 'string' || !q) return res.json([]);
+  const {rows} = await pool.query(`SELECT m.message_id,m.room_id,m.text,m.timestamp,
+    u.display_name sender_name,m.peer_name,m.peer_display,m.peer_avatar
+    FROM ramya_visible m JOIN users u ON m.sender_id=u.user_id
+    WHERE m.actor_id=$1 AND m.text ILIKE $2 ORDER BY m.timestamp DESC,m.message_id DESC LIMIT 50`,
+    [req.actor.id,'%'+q+'%']);
+  res.json(rows.map(withPeer));
+});
+
 router.get('/call-history/:username', async (req, res) => {
   const username = req.params.username;
+  if (username !== req.actor.name) return res.sendStatus(403);
   try {
     const result = await pool.query(`
       SELECT c.*,
@@ -161,7 +85,7 @@ router.get('/call-history/:username', async (req, res) => {
       FROM calls c
       JOIN users u_caller ON c.caller_id = u_caller.username
       JOIN users u_receiver ON c.receiver_id = u_receiver.username
-      WHERE c.caller_id = $1 OR c.receiver_id = $1
+      WHERE (c.caller_id = $1 OR c.receiver_id = $1) AND u_caller.is_active AND u_receiver.is_active
       ORDER BY c.created_at DESC LIMIT 50
     `, [username]);
     

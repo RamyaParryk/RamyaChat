@@ -1,0 +1,11 @@
+{
+  "ios": {
+    "NSCameraUsageDescription": "Tunatumia kamera kuchanganua misimbo ya QR, kupiga picha na kupiga simu za video.",
+    "NSMicrophoneUsageDescription": "Tunatumia maikrofoni kwa simu za sauti na video na kurekodi ujumbe wa sauti.",
+    "NSPhotoLibraryUsageDescription": "Chagua picha za kushiriki kwenye gumzo au kutumia kama picha ya wasifu.",
+    "NSPhotoLibraryAddUsageDescription": "Hifadhi picha za gumzo katika maktaba yako ya picha."
+  },
+  "android": {
+    "app_name": "RamyaChat"
+  }
+}

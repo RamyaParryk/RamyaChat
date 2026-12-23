@@ -1,5 +1,11 @@
 {
-  "infoPlist": {
-    "NSCameraUsageDescription": "Arkadaş eklemek için QR kodlarını taramak amacıyla kamerayı kullanıyoruz."
+  "ios": {
+    "NSCameraUsageDescription": "Kamera, QR kodlarını taramak, fotoğraf çekmek ve görüntülü arama yapmak için kullanılır.",
+    "NSMicrophoneUsageDescription": "Mikrofon, sesli ve görüntülü aramalar yapmak ve sesli mesaj kaydetmek için kullanılır.",
+    "NSPhotoLibraryUsageDescription": "Sohbette paylaşmak veya profil resmi olarak kullanmak için fotoğraf seçin.",
+    "NSPhotoLibraryAddUsageDescription": "Sohbetlerdeki görselleri fotoğraf arşivinize kaydedin."
+  },
+  "android": {
+    "app_name": "RamyaChat"
   }
 }

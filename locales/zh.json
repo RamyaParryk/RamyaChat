@@ -1,5 +1,11 @@
 {
-  "infoPlist": {
-    "NSCameraUsageDescription": "我们使用相机扫描二维码以添加好友。"
+  "ios": {
+    "NSCameraUsageDescription": "使用相机扫描二维码、拍照和进行视频通话。",
+    "NSMicrophoneUsageDescription": "使用麦克风进行语音通话、视频通话和录制语音消息。",
+    "NSPhotoLibraryUsageDescription": "从相册中选择照片发送到聊天或用作头像。",
+    "NSPhotoLibraryAddUsageDescription": "将聊天中的图片保存到相册。"
+  },
+  "android": {
+    "app_name": "RamyaChat"
   }
 }

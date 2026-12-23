@@ -1,5 +1,11 @@
 {
-  "infoPlist": {
-    "NSCameraUsageDescription": "เราใช้กล้องเพื่อสแกนคิวอาร์โค้ดสำหรับเพิ่มเพื่อน"
+  "ios": {
+    "NSCameraUsageDescription": "ใช้กล้องเพื่อสแกนรหัส QR ถ่ายรูป และสนทนาผ่านวิดีโอ",
+    "NSMicrophoneUsageDescription": "ใช้ไมโครโฟนสำหรับการโทรด้วยเสียงและวิดีโอ รวมถึงบันทึกข้อความเสียง",
+    "NSPhotoLibraryUsageDescription": "เลือกรูปภาพเพื่อส่งในแชตหรือใช้เป็นรูปโปรไฟล์",
+    "NSPhotoLibraryAddUsageDescription": "บันทึกรูปภาพจากแชตลงในคลังรูปภาพ"
+  },
+  "android": {
+    "app_name": "RamyaChat"
   }
 }

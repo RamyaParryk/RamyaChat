@@ -1,3 +1,4 @@
+import { socketAuth, withRenewal } from '../services/identity';
 import React, { useState, useCallback, useEffect } from 'react';
 // 🌟 Modal と TouchableWithoutFeedback を追加しました
 import { View, Text, FlatList, TouchableOpacity, Image, StyleSheet, ActivityIndicator, TextInput, Modal, TouchableWithoutFeedback } from 'react-native'; 
@@ -12,7 +13,7 @@ import { apiClient } from '../utils/api';
 import AdBanner from '../components/AdBanner';
 
 // @ts-ignore
-const socket = io(process.env.EXPO_PUBLIC_API_URL, { autoConnect: false });
+const socket = withRenewal(io(process.env.EXPO_PUBLIC_API_URL, { auth: socketAuth,  autoConnect: false }));
 
 // @ts-ignore
 export default function HomeScreen({ route, navigation }) {
@@ -91,17 +92,16 @@ export default function HomeScreen({ route, navigation }) {
 
   // 🌟 Socket通信のセットアップ
   useEffect(() => {
+    const online = () => {
+      if (currentUser?.username) socket.emit('user_online', currentUser);
+    };
+    socket.on('connect', online);
     socket.connect();
-    
-    if (currentUser && currentUser.username) {
-      console.log(`📡 Socket emitting user_online for: ${currentUser.username}`);
-      socket.emit('user_online', currentUser);
-    }
-
     socket.on('receive_message', () => fetchDMList());
     socket.on('dm_list_update', () => fetchDMList());
 
     return () => {
+      socket.off('connect', online);
       socket.off('receive_message');
       socket.off('dm_list_update');
       socket.disconnect();
@@ -132,7 +132,7 @@ export default function HomeScreen({ route, navigation }) {
       const prefix = item.sender_name === currentUser.displayName ? t('youPrefix') : `${item.sender_name}: `;
       displayMessage = `${prefix}${item.text || ''}`;
     } else {
-      displayMessage = item.last_message === '__IMAGE__' ? t('imageSentMessage') : item.last_message === '__FILE__' ? t('fileSentMessage') : (item.last_message || t('noMessagesYet'));
+      displayMessage = item.last_message === '__IMAGE__' ? t('imageSentMessage') : item.last_message === '__FILE__' ? t('fileSentMessage') : item.last_message === '__AUDIO__' ? t('audioSentMessage') : (item.last_message || t('noMessagesYet'));
     }
 
     return (

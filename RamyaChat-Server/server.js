@@ -30,6 +30,10 @@ const chatRoutes = require('./routes/chat');
 const reportsRouter = require('./routes/reports');
 
 // 🌟 アプリにルーターを適用！
+const identity = require('./services/identity');
+identity.install(io);
+app.use(identity.http);
+require('./services/deletion').install(app,io);
 app.use('/', uploadRoutes);
 app.use('/', friendsRoutes);
 app.use('/', chatRoutes);
@@ -47,5 +51,5 @@ server.listen(PORT, () => {
 app.use((err, req, res, next) => {
   console.error('🔥 SERVER ERROR:', err.message);
   console.error('🔥 Full Stack:', err.stack);
-  res.status(500).json({ error: err.message });
+  res.status(500).json({ error: 'Internal server error' });
 });

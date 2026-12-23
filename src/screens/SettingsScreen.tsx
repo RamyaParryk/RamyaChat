@@ -1,7 +1,12 @@
+import { deleteOwnAccount } from '../services/deleteAccount';
+import type { Area } from 'react-easy-crop';
+import { useCalls } from '../contexts/CallContext';
+import { resetCalls, configureCalls } from '../native/callBridge';
+import { openPolicyLink, policyLinks } from '../utils/policyLinks';
 import React, { useState, useEffect, useCallback } from 'react';
 import { StyleSheet, Text, TextInput, TouchableOpacity, View, Alert, Image, ActivityIndicator, Platform, ScrollView, Modal } from 'react-native'; 
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { signOut, sendPasswordResetEmail, verifyBeforeUpdateEmail, deleteUser } from 'firebase/auth';
+import { signOut, sendPasswordResetEmail, verifyBeforeUpdateEmail } from 'firebase/auth';
 import { doc, getDoc, updateDoc } from 'firebase/firestore';
 import * as ImagePicker from 'expo-image-picker'; 
 import * as SecureStore from 'expo-secure-store';
@@ -19,13 +24,14 @@ import { GlobalStyles } from '../styles/GlobalStyles';
 import AdBanner from '../components/AdBanner';
 
 export default function SettingsScreen({ navigation }: any) {
+  const { endAll } = useCalls();
   const { theme, setTheme, themeType } = useTheme();
   const { colors } = theme;
   const { language, changeLanguage } = useLanguage();
 
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
-  const [userData, setUserData] = useState<any>(null);
+  const [userData, setUserData] = useState<{uid:string; username:string; displayName:string} | null>(null);
   const [isEditingEmail, setIsEditingEmail] = useState(false);
   const [newEmail, setNewEmail] = useState('');
 
@@ -33,15 +39,15 @@ export default function SettingsScreen({ navigation }: any) {
   const [selectedWebImage, setSelectedWebImage] = useState<string | null>(null);
   const [crop, setCrop] = useState({ x: 0, y: 0 });
   const [zoom, setZoom] = useState(1);
-  const [croppedAreaPixels, setCroppedAreaPixels] = useState<any>(null);
+  const [croppedAreaPixels, setCroppedAreaPixels] = useState<Area | null>(null);
 
   useEffect(() => {
     const fetchProfile = async () => {
       if (auth.currentUser) {
         const userDoc = await getDoc(doc(db, "users", auth.currentUser.uid));
         const data = userDoc.data();
-        if (data) {
-          setUserData(data); 
+        if (data?.username) {
+          setUserData({uid:userDoc.id, username:data.username, displayName:data.displayName}); 
           if (data.avatar) setAvatarUrl(data.avatar);
         }
       }
@@ -49,11 +55,11 @@ export default function SettingsScreen({ navigation }: any) {
     fetchProfile();
   }, []);
 
-  const onCropComplete = useCallback((croppedArea: any, croppedAreaPixels: any) => {
+  const onCropComplete = useCallback((croppedArea: Area, croppedAreaPixels: Area) => {
     setCroppedAreaPixels(croppedAreaPixels);
   }, []);
 
-  const getCroppedImgBlob = async (imageSrc: string, pixelCrop: any): Promise<Blob> => {
+  const getCroppedImgBlob = async (imageSrc: string, pixelCrop: Area): Promise<Blob> => {
     const image = new window.Image();
     image.src = imageSrc;
     await new Promise(resolve => { image.onload = resolve; });
@@ -159,6 +165,8 @@ export default function SettingsScreen({ navigation }: any) {
   const performLogout = async () => {
     try {
       await signOut(auth);
+      endAll();
+      await resetCalls();
       if (Platform.OS === 'web') {
         localStorage.removeItem('saved_email');
         localStorage.removeItem('saved_password');
@@ -178,32 +186,38 @@ export default function SettingsScreen({ navigation }: any) {
     }
   };
 
-  const performAccountDeletion = async () => {
-    if (!auth.currentUser || !userData) return;
-    try {
-      await apiClient.post('/delete-account', { username: userData.username });
-      await deleteUser(auth.currentUser);
-      if (Platform.OS === 'web') {
-        localStorage.removeItem('saved_email');
-        localStorage.removeItem('saved_password');
-      } else {
-        await SecureStore.deleteItemAsync('saved_email');
-        await SecureStore.deleteItemAsync('saved_password');
-      }
-      navigation.reset({ index: 0, routes: [{ name: 'Login' }] });
-    } catch (error: any) {
-      const msg = error.code === 'auth/requires-recent-login' ? t('reloginRequiredMessage') : t('deleteAccountErrorMessage');
-      Platform.OS === 'web' ? window.alert(msg) : Alert.alert(t('error'), msg);
-    }
-  };
+  const deleting = React.useRef(false);
+  const [isDeleting, setIsDeleting] = useState(false);
 
-  const handleDeleteAccount = () => {
-    if (Platform.OS === 'web') {
-      if (window.confirm(t('deleteAccountConfirmMessage'))) performAccountDeletion();
-    } else {
-      Alert.alert(t('deleteAccountConfirmTitle'), t('deleteAccountConfirmMessage'), [{ text: t('cancel'), style: "cancel" }, { text: t('deleteAccountConfirmButton'), style: "destructive", onPress: performAccountDeletion }]);
+  const [confirming, setConfirming] = useState(false);
+  const [secret, setSecret] = useState('');
+  const closeConfirmation = () => {
+    if (deleting.current) return;
+    setSecret('');
+    setConfirming(false);
+  };
+  const performAccountDeletion = async () => {
+    if (deleting.current || !secret || !userData) return;
+    deleting.current = true;
+    setIsDeleting(true);
+    try {
+      await deleteOwnAccount(secret, userData.uid);
+      setConfirming(false);
+      endAll();
+      await resetCalls().catch(() => console.warn('Call reset failed'));
+      if (auth.currentUser?.uid === userData.uid) await signOut(auth);
+      navigation.reset({ index: 0, routes: [{ name: 'Login' }] });
+    } catch (error: unknown) {
+      const msg = error && typeof error === 'object' && 'code' in error && String(error.code).startsWith('auth/')
+        ? t('reloginRequiredMessage') : t('deleteAccountErrorMessage');
+      Platform.OS === 'web' ? window.alert(msg) : Alert.alert(t('error'), msg);
+    } finally {
+      setSecret('');
+      deleting.current = false;
+      setIsDeleting(false);
     }
   };
+  const handleDeleteAccount = () => setConfirming(true);
 
   const renderThemeSelector = (type: ThemeType, label: string) => {
     const isSelected = themeType === type;
@@ -216,6 +230,22 @@ export default function SettingsScreen({ navigation }: any) {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
+      <Modal transparent visible={confirming} onRequestClose={closeConfirmation}>
+        <View style={{ flex:1, backgroundColor:'#0008', justifyContent:'center', padding:24 }}>
+          <View style={{ backgroundColor:colors.card, borderRadius:16, padding:20, gap:16 }}>
+            <Text style={{ fontSize:18, fontWeight:'bold', color:colors.text }}>{t('deleteAccountConfirmTitle')}</Text>
+            <Text style={{ color:colors.text }}>{t('deleteAccountConfirmMessage')}</Text>
+            <TextInput secureTextEntry autoCapitalize="none" autoCorrect={false}
+              editable={!isDeleting} accessibilityLabel={t('passwordLabel')} placeholder={t('passwordLabel')}
+              placeholderTextColor={colors.secondaryText} value={secret} onChangeText={setSecret}
+              style={{ borderColor:colors.border, borderWidth:1, padding:12, color:colors.text }} />
+            <TouchableOpacity disabled={!userData || !secret || isDeleting} onPress={performAccountDeletion}>
+              {isDeleting ? <ActivityIndicator /> : <Text style={{color:'#dc3545',opacity:secret?1:0.5}}>{t('deleteAccountConfirmButton')}</Text>}
+            </TouchableOpacity>
+            <TouchableOpacity disabled={isDeleting} onPress={closeConfirmation}><Text style={{color:colors.primary}}>{t('cancel')}</Text></TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
       <ScrollView contentContainerStyle={styles.scrollContainer} style={{ flex: 1 }}>
         <Text style={[styles.title, { color: colors.text }]}>{t('settingsTitle')}</Text>
         <TouchableOpacity onPress={pickImage} disabled={uploading} style={styles.avatarContainer}>
@@ -265,8 +295,20 @@ export default function SettingsScreen({ navigation }: any) {
             <TouchableOpacity style={[styles.outlineButton, { borderColor: colors.primary, backgroundColor: colors.card }]} onPress={() => setIsEditingEmail(true)}><Text style={[styles.outlineButtonText, { color: colors.primary }]}>{t('changeEmailButton')}</Text></TouchableOpacity>
           )}
           <TouchableOpacity style={[styles.outlineButton, { borderColor: colors.border, backgroundColor: colors.card, marginTop: 10 }]} onPress={() => navigation.navigate('About')}><View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}><Ionicons name="information-circle-outline" size={20} color={colors.text} style={{ marginRight: 8 }} /><Text style={[styles.outlineButtonText, { color: colors.text }]}>{t('aboutApp')}</Text></View></TouchableOpacity>
+          {Platform.OS === 'android' && (
+            <TouchableOpacity style={{padding:16}} onPress={() => configureCalls()
+              .then(() => Alert.alert('RamyaChat', language === 'ja' ? '端末の通話アカウントで RamyaChat が有効か確認してください。' : 'Check that RamyaChat is enabled in Calling accounts.'))
+              .catch(() => Alert.alert('RamyaChat', language === 'ja' ? '電話とマイクの権限を確認してください。' : 'Check phone and microphone permissions.'))}>
+              <Text style={{color:colors.primary}}>{language === 'ja' ? '着信の設定・通話アカウント' : 'Incoming calls and calling account'}</Text>
+            </TouchableOpacity>
+          )}
           <TouchableOpacity style={styles.logoutButton} onPress={handleLogout}><Text style={styles.logoutButtonText}>{t('logoutButton')}</Text></TouchableOpacity>
-          <TouchableOpacity style={[styles.outlineButton, { borderColor: '#FF3B30', backgroundColor: colors.card, marginTop: 40 }]} onPress={handleDeleteAccount}><View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}><Ionicons name="trash-outline" size={20} color="#FF3B30" style={{ marginRight: 8 }} /><Text style={[styles.outlineButtonText, { color: '#FF3B30' }]}>{t('deleteAccountButton')}</Text></View></TouchableOpacity>
+          <TouchableOpacity accessibilityRole="link"
+            style={[styles.outlineButton, { borderColor: colors.border, backgroundColor: colors.card, marginTop: 24 }]}
+            onPress={() => openPolicyLink(policyLinks(language).deletion)}>
+            <Text style={[styles.outlineButtonText, { color: colors.primary, textAlign: 'center' }]}>{t('deleteAccountHelp')}</Text>
+          </TouchableOpacity>
+          <TouchableOpacity accessibilityRole="button" disabled={isDeleting} style={[styles.outlineButton, { borderColor: '#FF3B30', backgroundColor: colors.card, opacity: isDeleting ? 0.5 : 1 }]} onPress={handleDeleteAccount}><View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}><Ionicons name="trash-outline" size={20} color="#FF3B30" style={{ marginRight: 8 }} /><Text style={[styles.outlineButtonText, { color: '#FF3B30' }]}>{t('deleteAccountButton')}</Text></View></TouchableOpacity>
         </View>
       </ScrollView>
 
